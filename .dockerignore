@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+logs
+.git
+.github
+test
+examples
+*.tgz
+.env*

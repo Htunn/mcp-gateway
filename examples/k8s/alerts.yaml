@@ -1,0 +1,27 @@
+groups:
+  - name: mcp-gateway
+    rules:
+      - alert: McpGatewayAuditWriteFailures
+        expr: increase(mcp_gateway_audit_write_failures_total[5m]) > 0
+        for: 1m
+        labels: { severity: page }
+        annotations:
+          summary: Audit log writes are failing; mutating tools are being refused (ADR-004)
+      - alert: McpGatewayNotReady
+        expr: up{job="mcp-gateway-health"} == 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: Gateway health endpoint is down
+      - alert: McpGatewayDenialSpike
+        expr: sum(rate(mcp_gateway_policy_denials_total[5m])) > 1
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: Sustained policy denials; check for a misconfigured agent or probing
+      - alert: McpGatewaySlowCalls
+        expr: histogram_quantile(0.99, sum by (le) (rate(mcp_gateway_call_duration_seconds_bucket[5m]))) > 2
+        for: 5m
+        labels: { severity: ticket }
+        annotations:
+          summary: p99 tool-call duration above 2 s (includes backend time)

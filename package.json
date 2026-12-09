@@ -1,0 +1,120 @@
+{
+  "name": "@htunn/mcp-gateway",
+  "version": "0.1.0",
+  "description": "Governed Model Context Protocol (MCP) gateway for legacy systems: policy pipeline, PII redaction, human approval gates and tamper-evident audit.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "gateway",
+    "legacy",
+    "ai-agents",
+    "governance",
+    "audit",
+    "soap"
+  ],
+  "license": "Apache-2.0",
+  "author": "Htunn Thu Thu (@htunn)",
+  "homepage": "https://github.com/Htunn/mcp-gateway#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Htunn/mcp-gateway.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Htunn/mcp-gateway/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "mcp-gateway": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./express": {
+      "import": {
+        "types": "./dist/express.d.ts",
+        "default": "./dist/express.js"
+      },
+      "require": {
+        "types": "./dist/express.d.cts",
+        "default": "./dist/express.cjs"
+      }
+    },
+    "./fastify": {
+      "import": {
+        "types": "./dist/fastify.d.ts",
+        "default": "./dist/fastify.js"
+      },
+      "require": {
+        "types": "./dist/fastify.d.cts",
+        "default": "./dist/fastify.cjs"
+      }
+    },
+    "./schemas/gateway.schema.json": "./schemas/gateway.schema.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "schemas",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsup && node scripts/gen-schema.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "bench": "vitest run test/overhead.test.ts",
+    "audit:prod": "npm audit --omit=dev --audit-level=high",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "yaml": "^2.9.1"
+  },
+  "peerDependencies": {
+    "@opentelemetry/api": "^1.9.0",
+    "zod": "^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@opentelemetry/api": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@opentelemetry/api": "^1.10.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.7",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.16.0",
+    "express": "^5.3.0",
+    "fastify": "^5.12.8",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  }
+}

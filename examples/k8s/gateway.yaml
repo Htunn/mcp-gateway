@@ -1,0 +1,121 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mcp-gateway
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcp-gateway-config
+  namespace: mcp-gateway
+data:
+  gateway.yaml: |
+    version: "1.0"
+    server:
+      name: erp-legacy-gateway
+      version: 0.1.0
+      transport: http
+      host: 0.0.0.0            # reachable inside the pod network; put TLS and ingress auth in front
+      port: 3100
+      healthPort: 9100
+      healthHost: 0.0.0.0
+      auth: { type: bearer, tokensEnv: MCP_GATEWAY_TOKENS }
+    policies:
+      readOnlyMode: true
+      audit: { jsonlPath: /logs/mcp-audit.jsonl }
+    tools: []                  # replace with your tool manifest
+---
+# Create out of band:  kubectl -n mcp-gateway create secret generic mcp-gateway-tokens \
+#   --from-literal=MCP_GATEWAY_TOKENS="agent:$(openssl rand -hex 32)"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcp-gateway
+  namespace: mcp-gateway
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: mcp-gateway }
+  template:
+    metadata:
+      labels: { app: mcp-gateway }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: gateway
+          image: ghcr.io/htunn/mcp-gateway:0.1.0   # pin by digest in production
+          args: ["--config", "/config/gateway.yaml"]
+          ports:
+            - { name: mcp, containerPort: 3100 }
+            - { name: health, containerPort: 9100 }
+          envFrom:
+            - secretRef: { name: mcp-gateway-tokens }
+          resources:
+            requests: { cpu: 250m, memory: 128Mi }
+            limits: { cpu: "1", memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+            periodSeconds: 5
+          volumeMounts:
+            - { name: config, mountPath: /config, readOnly: true }
+            - { name: logs, mountPath: /logs }
+      volumes:
+        - name: config
+          configMap: { name: mcp-gateway-config }
+        - name: logs
+          emptyDir: { sizeLimit: 1Gi }   # use a PersistentVolume and ship the log to WORM storage for audit retention
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-gateway
+  namespace: mcp-gateway
+spec:
+  selector: { app: mcp-gateway }
+  ports:
+    - { name: mcp, port: 80, targetPort: mcp }
+---
+# Egress only to DNS and the legacy system; ingress only from the agent namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mcp-gateway
+  namespace: mcp-gateway
+spec:
+  podSelector:
+    matchLabels: { app: mcp-gateway }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { name: agents }
+      ports:
+        - { port: 3100 }
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - ipBlock: { cidr: 10.20.0.0/24 }   # legacy ERP subnet
+      ports:
+        - { port: 8080 }

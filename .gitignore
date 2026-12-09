@@ -1,0 +1,10 @@
+specs/*
+docs/adr/*
+docs/sdr/*
+node_modules/
+dist/
+coverage/
+logs/
+*.tgz
+.env
+.env.*

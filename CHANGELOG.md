@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-09
+
+### Added
+- Embedded SDK: `createMcpGateway()` with a framework-agnostic `handler()` (Express, Fastify and `node:http`) and stdio transport.
+- Sidecar CLI: `mcp-gateway --config gateway.yaml` over stdio or stateless Streamable HTTP, `--validate`, `--allow-write`, `--insecure-no-auth`, `audit-verify`; health, readiness and Prometheus metrics endpoints; graceful drain on SIGTERM.
+- Mandatory policy pipeline: RBAC, strict Zod validation, read-only default, approval gate (callback or HMAC-signed webhook), audit intent/result, timeouts, redaction, output projection and truncation.
+- Adapters: in-process function, guarded HTTP/SOAP (host allow-list, no redirects, address screening, size caps, context-aware template escaping) and CLI (`shell: false`, scrubbed environment, process-group kill).
+- Authentication: bearer tokens (constant-time), JWT (HS256/RS256/ES256, JWKS), Origin validation, rate limits and body limits.
+- Tamper-evident hash-chained JSONL audit log with rotation and `verifyAuditLog()`.
+- JSON Schema for editor validation of `gateway.yaml`.
+- Optional OpenTelemetry spans when `@opentelemetry/api` is installed.
+- CI, CodeQL, dependency review, Dependabot, release workflow with npm provenance and a CycloneDX SBOM; Dockerfile and Kubernetes examples.
+
+### Notes
+- Requires Node.js 22 or newer (ADR-005).

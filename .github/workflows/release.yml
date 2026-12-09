@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: npm-release # must match the "Environment name" in the npm Trusted Publisher settings
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # npm Trusted Publishing (OIDC) and provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # needed for the "tag is on main" ancestry check
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - name: Tag must match package.json version and be on main
+        run: |
+          test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:coverage
+      - run: npm run audit:prod
+      - name: Build tarball and SBOM (CycloneDX)
+        run: |
+          npm pack --silent
+          npx --yes @cyclonedx/cyclonedx-npm@4 --omit dev --output-format JSON --output-file sbom.cdx.json
+      - name: Publish with provenance (npm Trusted Publishing, OIDC; no token)
+        run: |
+          npm install -g npm@^11.5.1   # trusted publishing needs npm >= 11.5.1
+          npm --version
+          npm publish ./htunn-mcp-gateway-*.tgz --provenance --access public
+      - name: GitHub release
+        run: gh release create "$GITHUB_REF_NAME" ./htunn-mcp-gateway-*.tgz sbom.cdx.json --generate-notes --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

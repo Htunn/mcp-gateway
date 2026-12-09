@@ -1,0 +1,44 @@
+version: "1.0"
+server:
+  name: erp-legacy-gateway
+  version: 0.1.0
+  transport: http
+  host: 127.0.0.1
+  port: 3100
+  allowedOrigins: []
+  auth:
+    type: bearer
+    tokensEnv: MCP_GATEWAY_TOKENS      # "agent:<at least 32 characters>:billing-reader"
+policies:
+  readOnlyMode: true
+  maxOutputChars: 12000
+  redaction:
+    enabled: true
+    jsonFields: [ssn, nric, password, apiKey, creditCard]
+  audit:
+    jsonlPath: ./logs/mcp-audit.jsonl
+    redactArgs: true
+tools:
+  - name: get_customer_invoice
+    description: Fetch invoice details from the legacy billing SOAP service
+    risk: read
+    allowedRoles: [billing-reader]
+    inputSchema:
+      invoiceId: { type: string, pattern: "^INV-[0-9]{6}$", maxLength: 10, required: true }
+    outputFields: [InvoiceId, Amount, Status]
+    adapter:
+      type: http
+      method: POST
+      url: http://legacy-erp.internal:8080/ws/BillingService
+      allowedHosts: [legacy-erp.internal:8080]
+      headers:
+        Content-Type: "text/xml; charset=utf-8"
+        SOAPAction: GetInvoice
+        Authorization: "Bearer ${ERP_TOKEN}"
+      bodyEncoding: xml
+      bodyTemplate: |
+        <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+          <soap:Body>
+            <GetInvoice><InvoiceId>{{invoiceId}}</InvoiceId></GetInvoice>
+          </soap:Body>
+        </soap:Envelope>
