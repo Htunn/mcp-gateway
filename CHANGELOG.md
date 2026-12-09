@@ -18,4 +18,4 @@ All notable changes to this project are documented here. The format follows [Kee
 - CI, CodeQL, dependency review, Dependabot, release workflow with npm provenance and a CycloneDX SBOM; Dockerfile and Kubernetes examples.
 
 ### Notes
-- Requires Node.js 22 or newer (ADR-005).
+- Requires Node.js 22 or newer.
