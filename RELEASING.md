@@ -55,7 +55,7 @@ docker buildx imagetools inspect ghcr.io/htunn/mcp-gateway:X.Y.Z   # shows prove
 
 * **Before `publish-npm`**: nothing was published. Fix forward, delete the tag (`git push origin :refs/tags/vX.Y.Z`; `git tag -d vX.Y.Z`) and tag again.
 * **`publish-npm` succeeded but `publish-image` or `github-release` failed**: re-run only the failed job from the Actions UI. Do not re-tag; the npm version cannot be republished.
-* **OIDC / 404 / "not authorized" on publish**: the Trusted Publisher form must match exactly: owner, repository, workflow filename `release.yml`, environment `npm-release`.
+* **`E404 ... PUT https://registry.npmjs.org/@htunn%2fmcp-gateway` right after "Signed provenance statement"**: the build, signing and packaging worked, but npm did not accept the OIDC token for this package, so nothing was published. The Trusted Publisher is missing or does not match exactly: owner `Htunn`, repository `mcp-gateway`, workflow filename `release.yml`, environment `npm-release` (case-sensitive). Fix the npm setting, then re-run only the failed jobs of the same tag run (Actions → the run → *Re-run failed jobs*, or `gh run rerun <run-id> --failed`). The tarball is reused from the run's artifacts (kept 30 days), so you do not need to re-tag. Other 401/403 errors have the same cause or an npm account that is not an owner of the package.
 
 ## Rolling back a bad release
 
