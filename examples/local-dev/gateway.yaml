@@ -1,0 +1,133 @@
+# Local development manifest: points the gateway at the mock legacy estate in examples/mock-legacy.
+# Run it with `npm run dev` (it sets the environment variables below). Development use only.
+version: "1.0"
+server:
+  name: local-dev-gateway
+  version: 0.0.0-dev
+  transport: http
+  host: 127.0.0.1
+  port: 3100
+  healthPort: 9100
+  auth: { type: bearer, tokensEnv: MCP_GATEWAY_TOKENS }
+policies:
+  readOnlyMode: true                 # `npm run dev` passes --allow-write; use `npm run dev -- --read-only` to keep it on
+  maxOutputChars: 4000
+  redaction: { enabled: true, jsonFields: [ssn, nric, creditCard] }
+  audit: { jsonlPath: ./logs/dev-audit.jsonl }
+  approval:
+    type: webhook
+    url: http://${MOCK_LEGACY_HOST}/approvals
+    secretEnv: APPROVER_SECRET
+tools:
+  # --- SOAP billing service -------------------------------------------------------------------
+  - name: get_customer_invoice
+    description: Fetch an invoice from the legacy SOAP billing service (only id, amount and status are returned)
+    risk: read
+    inputSchema:
+      invoiceId: { type: string, pattern: "^INV-[0-9]{6}$", maxLength: 10, required: true }
+    outputFields: [InvoiceId, Amount, Status]
+    adapter: &soap
+      type: http
+      method: POST
+      url: http://${MOCK_LEGACY_HOST}/ws/BillingService
+      allowedHosts: ["${MOCK_LEGACY_HOST}"]
+      headers: { Content-Type: "text/xml; charset=utf-8", SOAPAction: GetInvoice, Authorization: "Bearer ${ERP_TOKEN}" }
+      bodyEncoding: xml
+      bodyTemplate: |
+        <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>
+          <GetInvoice><InvoiceId>{{invoiceId}}</InvoiceId></GetInvoice>
+        </soap:Body></soap:Envelope>
+  - name: get_invoice_unfiltered
+    description: Same SOAP call without an output allow-list, to show key and pattern redaction of sensitive fields
+    risk: read
+    inputSchema:
+      invoiceId: { type: string, pattern: "^INV-[0-9]{6}$", maxLength: 10, required: true }
+    adapter: *soap
+  - name: lookup_invoice_loose
+    description: DEV ONLY. Deliberately permissive argument pattern to show that template escaping still protects the backend
+    risk: read
+    inputSchema:
+      invoiceId: { type: string, maxLength: 60, required: true }
+    outputFields: [InvoiceId, Amount, Status]
+    adapter: *soap
+
+  # --- REST customer API ----------------------------------------------------------------------
+  - name: get_customer
+    description: Read a customer record from the legacy REST API
+    risk: read
+    inputSchema:
+      id: { type: string, pattern: "^C-[0-9]{4}$", maxLength: 6, required: true }
+    adapter:
+      type: http
+      method: GET
+      url: http://${MOCK_LEGACY_HOST}/api/customers/{{id}}
+      allowedHosts: ["${MOCK_LEGACY_HOST}"]
+  - name: update_credit_limit
+    description: Change a customer's credit limit (needs approval)
+    risk: write
+    inputSchema:
+      id: { type: string, pattern: "^C-[0-9]{4}$", maxLength: 6, required: true }
+      limit: { type: integer, minimum: 0, maximum: 1000000, required: true }
+      reason: { type: string, maxLength: 100, required: true }
+    adapter:
+      type: http
+      method: POST
+      url: http://${MOCK_LEGACY_HOST}/api/customers/{{id}}/credit-limit
+      allowedHosts: ["${MOCK_LEGACY_HOST}"]
+      headers: { Content-Type: application/json }
+      bodyEncoding: json
+      bodyTemplate: '{"limit": "{{limit}}", "reason": "{{reason}}"}'
+  - name: delete_customer
+    description: Delete a customer (destructive, always needs approval)
+    risk: destructive
+    inputSchema:
+      id: { type: string, pattern: "^C-[0-9]{4}$", maxLength: 6, required: true }
+    adapter:
+      type: http
+      method: DELETE
+      url: http://${MOCK_LEGACY_HOST}/api/customers/{{id}}
+      allowedHosts: ["${MOCK_LEGACY_HOST}"]
+
+  # --- Misbehaving backends -------------------------------------------------------------------
+  - name: slow_lookup
+    description: Calls an endpoint that can be slow; times out after 500 ms
+    risk: read
+    timeoutMs: 500
+    inputSchema:
+      ms: { type: integer, minimum: 0, maximum: 30000, required: true }
+    adapter:
+      type: http
+      method: GET
+      url: http://${MOCK_LEGACY_HOST}/api/slow?ms={{ms}}
+      allowedHosts: ["${MOCK_LEGACY_HOST}"]
+  - name: fetch_redirect
+    description: Calls an endpoint that redirects to a cloud-metadata address; the gateway must not follow it
+    risk: read
+    inputSchema: {}
+    adapter:
+      type: http
+      method: GET
+      url: http://${MOCK_LEGACY_HOST}/api/redirect
+      allowedHosts: ["${MOCK_LEGACY_HOST}"]
+  - name: fetch_big
+    description: Returns a very large response; output is truncated to maxOutputChars
+    risk: read
+    inputSchema: {}
+    adapter:
+      type: http
+      method: GET
+      url: http://${MOCK_LEGACY_HOST}/api/big
+      allowedHosts: ["${MOCK_LEGACY_HOST}"]
+
+  # --- Command-line program -------------------------------------------------------------------
+  - name: monthly_report
+    description: Run the legacy report program for a month
+    risk: read
+    inputSchema:
+      month: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$", maxLength: 7, required: true }
+    adapter:
+      type: cli
+      command: ${LEGACY_REPORT}
+      args: ["--month", "{{month}}"]
+      env: [PATH]
+      timeoutMs: 5000

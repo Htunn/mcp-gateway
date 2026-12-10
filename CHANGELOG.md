@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Mock legacy estate (`examples/mock-legacy`: SOAP, REST, slow, redirect, oversized and faulting endpoints, a signed approval webhook, and a CLI report program), a ready local-dev manifest, and `npm run dev`, `npm run dev:mock` and `npm run dev:demo` for one-command local end-to-end development. Not part of the published package.
+- End-to-end suite that runs the real gateway against the mock estate (`test/mock-legacy.test.ts`).
+- Local development guide (`docs/local-development.md`).
+
 ## [0.1.0] - 2026-12-10
 
 ### Added
