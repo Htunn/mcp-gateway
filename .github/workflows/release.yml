@@ -84,6 +84,16 @@ jobs:
           persist-credentials: false
       - run: docker build --tag mcp-gateway:release .
       - run: scripts/smoke-image.sh mcp-gateway:release
+      # Prove the exact multi-arch + attestation build used by publish-image works before anything is published.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Multi-arch build with provenance and SBOM (no push)
+        run: |
+          docker buildx create --name preflight --driver docker-container --use
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            --provenance=mode=max --sbom=true \
+            --output type=oci,dest="$RUNNER_TEMP/image.oci.tar" .
+          ls -l "$RUNNER_TEMP/image.oci.tar"
 
   build:
     name: Build tarball, SBOM and notes
