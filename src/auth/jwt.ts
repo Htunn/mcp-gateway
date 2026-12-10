@@ -1,5 +1,5 @@
 import { createPublicKey, createHmac, timingSafeEqual, verify as cryptoVerify } from "node:crypto";
-import type { JsonWebKey, KeyObject } from "node:crypto";
+import type { JsonWebKeyInput, KeyObject } from "node:crypto";
 import { ConfigError } from "../core/errors.js";
 import type { Actor } from "../core/types.js";
 import { bearerToken, type Authenticator } from "./authenticator.js";
@@ -21,6 +21,8 @@ export interface JwtOptions {
   /** Test seam. */
   now?: () => number;
 }
+
+type Jwk = JsonWebKeyInput["key"] & { kid?: string };
 
 const b64 = (s: string) => Buffer.from(s, "base64url");
 
@@ -52,7 +54,7 @@ export function jwtAuthenticator(opts: JwtOptions): Authenticator {
     if (!force && jwks && Date.now() - jwks.fetchedAt < cacheMs) return jwks.keys;
     const res = await fetch(opts.jwksUri as string, { signal: AbortSignal.timeout(5000), redirect: "error" });
     if (!res.ok) throw new Error("jwks fetch failed");
-    const body = (await res.json()) as { keys?: Array<JsonWebKey & { kid?: string }> };
+    const body = (await res.json()) as { keys?: Array<Jwk> };
     const keys = new Map<string, KeyObject>();
     for (const k of body.keys ?? []) {
       try {

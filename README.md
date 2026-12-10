@@ -1,5 +1,9 @@
 # @htunn/mcp-gateway
 
+[![npm](https://img.shields.io/npm/v/@htunn/mcp-gateway)](https://www.npmjs.com/package/@htunn/mcp-gateway)
+[![CI](https://github.com/Htunn/mcp-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/Htunn/mcp-gateway/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 Governed [Model Context Protocol](https://modelcontextprotocol.io) (MCP) gateway for legacy systems. It sits between AI agents and your Node.js apps, SOAP/XML or REST services, and command-line tools, and enforces a fixed policy pipeline on every tool call: authentication, schema validation, a read/write gate, human approval, PII redaction, output limits and a tamper-evident audit trail.
 
 ```
@@ -80,7 +84,18 @@ flowchart LR
 
 The legacy systems are never exposed to agents directly. Every call enters through the gateway, runs the same policy pipeline (see the flow below), and reaches the backend only through a declared tool.
 
-> Requires **Node.js 22 or newer**. Node 20 is end-of-life; on older hosts, run the sidecar in a container instead of embedding.
+> Requires **Node.js 22 or newer**. Node 20 is end-of-life; on older hosts, run the sidecar in a container instead of embedding. Linux and macOS are supported; the CLI adapter's process-group handling is POSIX-only, so on Windows use the HTTP adapter or the container.
+
+### Container image
+
+```sh
+docker run --rm -p 3100:3100 -p 9100:9100 \
+  -v "$PWD/gateway.yaml:/config/gateway.yaml:ro" -v mcpgw-logs:/logs \
+  -e MCP_GATEWAY_TOKENS="agent:$(openssl rand -hex 32)" \
+  ghcr.io/htunn/mcp-gateway:latest
+```
+
+The image runs as a non-root user (UID 10001), works with a read-only root filesystem (only `/logs` is written), and is published for `linux/amd64` and `linux/arm64` with provenance and an SBOM. Set `server.host: 0.0.0.0` and `server.healthHost: 0.0.0.0` in the manifest for container networking and keep TLS and network policy in front of it. A Kubernetes example is in [examples/k8s](examples/k8s/gateway.yaml). Pin a version tag or digest in production.
 
 ## Embedded in 10 lines
 
@@ -221,10 +236,11 @@ Error codes: `TOOL_NOT_FOUND`, `FORBIDDEN`, `INVALID_ARGUMENTS`, `POLICY_READ_ON
 ```sh
 npm ci
 npm run lint && npm run typecheck && npm test
+npm run check:package    # publint + are-the-types-wrong on the packed tarball
 npm run build
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASING.md](RELEASING.md) and [SECURITY.md](SECURITY.md).
 
 ## License
 

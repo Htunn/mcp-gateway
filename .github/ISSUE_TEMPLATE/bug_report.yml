@@ -1,0 +1,40 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems: do **not** file them here. Use a private report: https://github.com/Htunn/mcp-gateway/security/advisories/new
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `npx @htunn/mcp-gateway --version` or the package version
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [Embedded SDK, Sidecar CLI (http), Sidecar CLI (stdio), Container image]
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version and OS
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: A `gateway.yaml` or code snippet with secrets and real hostnames removed
+      render: yaml

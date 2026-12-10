@@ -87,7 +87,9 @@
     "test:coverage": "vitest run --coverage",
     "bench": "vitest run test/overhead.test.ts",
     "audit:prod": "npm audit --omit=dev --audit-level=high",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "check:package": "publint --strict && attw --pack .",
+    "sbom": "cyclonedx-npm --omit dev --output-format JSON --output-file sbom.cdx.json"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
@@ -103,6 +105,8 @@
     }
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@cyclonedx/cyclonedx-npm": "^7.0.1",
     "@eslint/js": "^10.0.1",
     "@opentelemetry/api": "^1.10.0",
     "@types/express": "^5.0.6",
@@ -111,10 +115,21 @@
     "eslint": "^10.16.0",
     "express": "^5.3.0",
     "fastify": "^5.12.8",
+    "publint": "^0.3.25",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2",
     "zod": "^4.6.7"
+  },
+  "typesVersions": {
+    "*": {
+      "express": [
+        "./dist/express.d.ts"
+      ],
+      "fastify": [
+        "./dist/fastify.d.ts"
+      ]
+    }
   }
 }

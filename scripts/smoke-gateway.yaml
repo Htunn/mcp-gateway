@@ -1,0 +1,19 @@
+version: "1.0"
+server:
+  name: smoke
+  version: 0.0.0
+  transport: http
+  host: 0.0.0.0
+  port: 3100
+  healthPort: 9100
+  healthHost: 0.0.0.0
+  auth: { type: bearer, tokensEnv: MCP_GATEWAY_TOKENS }
+policies:
+  readOnlyMode: true
+  audit: { jsonlPath: /logs/mcp-audit.jsonl }
+tools:
+  - name: ping
+    description: Returns the output of a fixed command
+    risk: read
+    inputSchema: {}
+    adapter: { type: cli, command: /bin/echo, args: ["pong"] }

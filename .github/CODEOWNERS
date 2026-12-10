@@ -1,0 +1,6 @@
+# Changes to the release pipeline, security policy and package manifest need an owner review.
+/.github/            @Htunn
+/Dockerfile          @Htunn
+/package.json        @Htunn
+/SECURITY.md         @Htunn
+/scripts/            @Htunn

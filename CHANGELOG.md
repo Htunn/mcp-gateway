@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-09
+## [0.1.0] - 2026-12-10
 
 ### Added
 - Embedded SDK: `createMcpGateway()` with a framework-agnostic `handler()` (Express, Fastify and `node:http`) and stdio transport.
@@ -15,7 +15,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Tamper-evident hash-chained JSONL audit log with rotation and `verifyAuditLog()`.
 - JSON Schema for editor validation of `gateway.yaml`.
 - Optional OpenTelemetry spans when `@opentelemetry/api` is installed.
-- CI, CodeQL, dependency review, Dependabot, release workflow with npm provenance and a CycloneDX SBOM; Dockerfile and Kubernetes examples.
+- Release pipeline: tag-triggered GitHub Actions workflow publishing to npm with Trusted Publishing (OIDC, no stored token) and provenance, a CycloneDX SBOM and checksums on the GitHub release, and a multi-arch container image (`ghcr.io/htunn/mcp-gateway`) with provenance; manual dry-run mode.
+- CI on Linux and macOS, CodeQL, dependency review, workflow lint, package export checks (`publint`, `are-the-types-wrong`), container image smoke test; Dockerfile and Kubernetes examples; `RELEASING.md`.
 
 ### Notes
 - Requires Node.js 22 or newer.

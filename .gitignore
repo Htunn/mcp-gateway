@@ -8,3 +8,5 @@ logs/
 *.tgz
 .env
 .env.*
+sbom.cdx.json
+release-notes.md
