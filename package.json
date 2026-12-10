@@ -89,7 +89,10 @@
     "audit:prod": "npm audit --omit=dev --audit-level=high",
     "prepack": "npm run build",
     "check:package": "publint --strict && attw --pack .",
-    "sbom": "cyclonedx-npm --omit dev --output-format JSON --output-file sbom.cdx.json"
+    "sbom": "cyclonedx-npm --omit dev --output-format JSON --output-file sbom.cdx.json",
+    "dev": "npm run build --silent && node examples/local-dev/run.mjs",
+    "dev:mock": "node examples/mock-legacy/server.mjs",
+    "dev:demo": "node examples/local-dev/demo.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

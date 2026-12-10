@@ -126,6 +126,18 @@ Any MCP client that supports Streamable HTTP can use the URL (`http://127.0.0.1:
 
 Then validate your setup with `npx @htunn/mcp-gateway --config gateway.yaml --validate`.
 
+### Try it without a legacy system
+
+The repository includes a mock legacy estate (SOAP, REST, CLI and a signed approval webhook) and a ready manifest, so you can watch redaction, approval, timeouts and error sanitising work locally:
+
+```sh
+git clone https://github.com/Htunn/mcp-gateway.git && cd mcp-gateway && npm ci
+npm run dev        # mock estate + gateway
+npm run dev:demo   # in a second terminal: walks through every scenario
+```
+
+See [Local development](docs/local-development.md).
+
 ## How it works
 
 Legacy systems are never exposed to agents directly. Every call enters through the gateway, runs the same pipeline, and reaches the backend only through a tool you declared. *(Diagrams render on GitHub; npm does not display Mermaid.)*
@@ -242,6 +254,7 @@ Rejections before the adapter (unknown tool, forbidden, invalid arguments, read-
 | [Configuration reference](docs/configuration.md) | Every `gateway.yaml` field and default, template slots, CLI flags and exit codes |
 | [Security guide](docs/security.md) | Threat model, controls and their limits, hardening checklist |
 | [Audit log](docs/audit-log.md) | Record format, hash chain, rotation, verification |
+| [Local development](docs/local-development.md) | Mock legacy estate, one-command local stack, demo scenarios, end-to-end suite |
 | [Deployment and operations](docs/deployment.md) | Container, Kubernetes, health and metrics, alerting, upgrades, troubleshooting |
 | [Changelog](CHANGELOG.md) · [Releasing](RELEASING.md) | Release history and the release process |
 
