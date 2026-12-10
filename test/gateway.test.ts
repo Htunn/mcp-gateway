@@ -321,3 +321,21 @@ describe("audit sink wiring", () => {
     expect(await verifyAuditLog(auditPath)).toMatchObject({ ok: true, records: 1 });
   });
 });
+
+describe("typed registration", () => {
+  it("infers execute arguments from the input schema (compile-time check)", async () => {
+    const gw = createMcpGateway({ name: "t", version: "1" });
+    gw.registerTool({
+      name: "typed",
+      description: "d",
+      risk: "read",
+      inputSchema: z.object({ id: z.string(), n: z.number().optional() }),
+      execute: async ({ id, n }) => {
+        const s: string = id;
+        const m: number | undefined = n;
+        return { s, m };
+      },
+    });
+    expect(gw.readiness().ready).toBe(true);
+  });
+});
