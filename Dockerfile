@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Sidecar image for @htunn/mcp-gateway. Every dependency version comes from package-lock.json.
 
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
@@ -10,13 +10,13 @@ COPY src ./src
 COPY scripts/gen-schema.mjs ./scripts/gen-schema.mjs
 RUN npm run build
 
-FROM node:22-alpine AS prod-deps
+FROM node:25-alpine AS prod-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 # zod is a peer dependency that the sidecar needs at runtime; it is present in the lockfile tree.
 RUN npm ci --omit=dev --ignore-scripts && test -d node_modules/zod && npm cache clean --force
 
-FROM node:22-alpine
+FROM node:25-alpine
 ARG VERSION=dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="mcp-gateway" \
