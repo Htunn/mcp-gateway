@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { toJSONSchema, type ZodObject } from "zod";
+import { toJSONSchema, type z, type ZodObject } from "zod";
 import { FileAuditSink, NullAuditSink } from "../telemetry/audit-logger.js";
 import { Metrics } from "../telemetry/metrics.js";
 import { isRoleAllowed } from "../policies/access-guard.js";
@@ -127,7 +127,9 @@ export function createMcpGateway(info: GatewayInfo, policy: GatewayPolicyConfig 
   }
 
   const gateway: McpGateway = {
-    registerTool(def) {
+    registerTool<TInput extends z.ZodTypeAny>(typed: LegacyToolDefinition<TInput>) {
+      // The map stores the erased form; arguments are validated by the schema before execute runs.
+      const def = typed as unknown as LegacyToolDefinition;
       if (started) throw new ConfigError(`tool.${def.name}`, "tools must be registered before the first request");
       const schema = validateDefinition(def);
       if (tools.has(def.name)) throw new ConfigError(`tool.${def.name}`, "duplicate tool name");

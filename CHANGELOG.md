@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Authentication: bearer tokens (constant-time), JWT (HS256/RS256/ES256, JWKS), Origin validation, rate limits and body limits.
 - Tamper-evident hash-chained JSONL audit log with rotation and `verifyAuditLog()`.
 - JSON Schema for editor validation of `gateway.yaml`.
+- Documentation: API reference, configuration reference, security guide, audit log guide and deployment guide under `docs/`.
+- `registerTool` is generic, so `execute` arguments are typed from the tool's Zod `inputSchema`.
 - Optional OpenTelemetry spans when `@opentelemetry/api` is installed.
 - Release pipeline: tag-triggered GitHub Actions workflow publishing to npm with Trusted Publishing (OIDC, no stored token) and provenance, a CycloneDX SBOM and checksums on the GitHub release, and a multi-arch container image (`ghcr.io/htunn/mcp-gateway`) with provenance; manual dry-run mode.
 - CI on Linux and macOS, CodeQL, dependency review, workflow lint, package export checks (`publint`, `are-the-types-wrong`), container image smoke test; Dockerfile and Kubernetes examples; `RELEASING.md`.

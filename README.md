@@ -1,23 +1,136 @@
 # @htunn/mcp-gateway
 
-[![npm](https://img.shields.io/npm/v/@htunn/mcp-gateway)](https://www.npmjs.com/package/@htunn/mcp-gateway)
+[![npm version](https://img.shields.io/npm/v/@htunn/mcp-gateway?logo=npm)](https://www.npmjs.com/package/@htunn/mcp-gateway)
 [![CI](https://github.com/Htunn/mcp-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/Htunn/mcp-gateway/actions/workflows/ci.yml)
+[![node](https://img.shields.io/node/v/@htunn/mcp-gateway)](https://nodejs.org)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-Governed [Model Context Protocol](https://modelcontextprotocol.io) (MCP) gateway for legacy systems. It sits between AI agents and your Node.js apps, SOAP/XML or REST services, and command-line tools, and enforces a fixed policy pipeline on every tool call: authentication, schema validation, a read/write gate, human approval, PII redaction, output limits and a tamper-evident audit trail.
+**Give AI agents safe access to legacy systems.** `@htunn/mcp-gateway` is a governed [Model Context Protocol](https://modelcontextprotocol.io) (MCP) gateway: it turns your Node.js monolith, SOAP/XML services, REST APIs or command-line tools into MCP tools, and puts a fixed policy pipeline in front of every call.
 
 ```
-AuthN/RBAC -> schema validation -> read/write gate -> approval -> audit intent -> adapter -> redact + truncate -> audit result
+auth + roles → schema validation → read/write gate → human approval → audit → legacy call → redact + truncate → audit
 ```
 
-Two ways to run it:
+[Quick start](#quick-start) · [Documentation](#documentation) · [How it works](#how-it-works) · [Security](#security) · [Changelog](CHANGELOG.md)
 
-| Mode | Use when | How |
-|------|----------|-----|
-| **Embedded** | You own a Node.js app (Express, Fastify, `node:http`) | `createMcpGateway()` and mount `gateway.handler()` |
-| **Sidecar** | The system is not Node, or you cannot change it | `npx @htunn/mcp-gateway --config gateway.yaml` |
+## Why
 
-## Architecture: where it sits next to a legacy monolith
+Pointing an autonomous agent straight at a legacy backend is risky: endpoints have no read/write boundary, responses are huge or full of personal data, errors leak internals, and nobody can later say who did what. This gateway sits in between and makes the safe path the default.
+
+## Features
+
+* **Two ways to run it.** Embed the SDK in a Node.js app (Express, Fastify, `node:http`), or run the zero-code sidecar from a YAML manifest (`npx`, or a container).
+* **Safe by default.** Read-only mode on, authentication required for HTTP, strict argument schemas, unknown arguments rejected.
+* **Human in the loop.** `write` and `destructive` tools need an approval (callback or HMAC-signed webhook); no answer means no.
+* **Hardened adapters.** HTTP/SOAP with escaped templates, host allow-lists, no redirects and SSRF address screening; CLI with no shell, a scrubbed environment and process-group kill.
+* **Data protection.** Key and pattern redaction (NRIC, SSN, card numbers, tokens, your own), `outputFields` allow-lists, output size caps, SOAP/XML to JSON conversion.
+* **Tamper-evident audit.** Append-only JSONL with a SHA-256 hash chain, intent records for every mutating call, and a built-in `audit-verify` command.
+* **Operable.** Health, readiness and Prometheus metrics, optional OpenTelemetry spans, graceful drain on SIGTERM, multi-arch container image.
+* **Supply-chain aware.** npm provenance, CycloneDX SBOM and checksums on every release; two runtime dependencies.
+
+## Install
+
+Requires **Node.js 22 or newer** (Linux or macOS; see [compatibility](#compatibility)).
+
+```sh
+npm install @htunn/mcp-gateway zod      # embedded SDK (zod 4 is a peer dependency)
+npx @htunn/mcp-gateway --help           # sidecar, no install needed
+```
+
+## Quick start
+
+### Embedded in your app
+
+```ts
+import express from "express";
+import { z } from "zod";
+import { createMcpGateway, bearerAuthenticator } from "@htunn/mcp-gateway";
+
+const app = express();
+const gateway = createMcpGateway({ name: "erp", version: "1.0.0" }, { audit: { jsonlPath: "./logs/audit.jsonl" } });
+
+gateway.registerTool({
+  name: "get_invoice",
+  description: "Fetch an invoice from the legacy billing module",
+  risk: "read",
+  inputSchema: z.object({ id: z.string().regex(/^INV-\d{6}$/) }),
+  execute: ({ id }) => legacyInvoiceService.find(id),
+});
+
+// Authentication is mandatory; tokens must be at least 32 bytes (openssl rand -hex 32)
+const authenticate = bearerAuthenticator([{ label: "agent", token: process.env.MCP_TOKEN! }]);
+app.use("/mcp", gateway.handler({ authenticate, allowedOrigins: [] }));
+
+app.listen(3000, "127.0.0.1");
+```
+
+The handler is a plain `(req, res)` function, so Fastify and bare `node:http` work too (see the [API reference](docs/api.md#mounting-in-a-framework)). CommonJS works the same way with `require`.
+
+### As a sidecar (no code)
+
+Describe the tools in `gateway.yaml`:
+
+```yaml
+version: "1.0"
+server:
+  name: erp-legacy-gateway
+  version: 0.1.0
+  transport: http
+  auth: { type: bearer, tokensEnv: MCP_GATEWAY_TOKENS }
+policies:
+  readOnlyMode: true
+  redaction: { jsonFields: [ssn, nric] }
+  audit: { jsonlPath: ./logs/mcp-audit.jsonl }
+tools:
+  - name: get_customer_invoice
+    description: Fetch invoice details from the legacy billing SOAP service
+    risk: read
+    inputSchema:
+      invoiceId: { type: string, pattern: "^INV-[0-9]{6}$", maxLength: 10, required: true }
+    outputFields: [InvoiceId, Amount, Status]
+    adapter:
+      type: http
+      method: POST
+      url: http://legacy-erp.internal:8080/ws/BillingService
+      allowedHosts: [legacy-erp.internal:8080]
+      headers: { Content-Type: "text/xml; charset=utf-8", SOAPAction: GetInvoice }
+      bodyEncoding: xml
+      bodyTemplate: |
+        <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>
+          <GetInvoice><InvoiceId>{{invoiceId}}</InvoiceId></GetInvoice>
+        </soap:Body></soap:Envelope>
+```
+
+```sh
+export MCP_GATEWAY_TOKENS="agent:$(openssl rand -hex 32)"
+npx @htunn/mcp-gateway --config gateway.yaml
+```
+
+Or with Docker (`linux/amd64` and `linux/arm64`):
+
+```sh
+docker run --rm -p 3100:3100 -p 9100:9100 \
+  -v "$PWD/gateway.yaml:/config/gateway.yaml:ro" -v mcpgw-logs:/logs \
+  -e MCP_GATEWAY_TOKENS ghcr.io/htunn/mcp-gateway:latest
+```
+
+(Set `server.host: 0.0.0.0` in the manifest for container networking.) More manifests: [SOAP](examples/sidecar-soap/gateway.yaml), [CLI over stdio](examples/sidecar-cli/gateway.yaml), [Kubernetes](examples/k8s/gateway.yaml).
+
+### Connect an agent
+
+Any MCP client that supports Streamable HTTP can use the URL (`http://127.0.0.1:3100/mcp`) with an `Authorization: Bearer <token>` header. For stdio clients such as Claude Desktop, use `transport: stdio` and register the command:
+
+```json
+{ "mcpServers": { "legacy-erp": { "command": "npx", "args": ["-y", "@htunn/mcp-gateway", "--config", "/etc/mcp/gateway.yaml"] } } }
+```
+
+Then validate your setup with `npx @htunn/mcp-gateway --config gateway.yaml --validate`.
+
+## How it works
+
+Legacy systems are never exposed to agents directly. Every call enters through the gateway, runs the same pipeline, and reaches the backend only through a tool you declared. *(Diagrams render on GitHub; npm does not display Mermaid.)*
+
+### Where it sits
 
 ```mermaid
 flowchart LR
@@ -82,92 +195,7 @@ flowchart LR
     GW2 --> OBS
 ```
 
-The legacy systems are never exposed to agents directly. Every call enters through the gateway, runs the same policy pipeline (see the flow below), and reaches the backend only through a declared tool.
-
-> Requires **Node.js 22 or newer**. Node 20 is end-of-life; on older hosts, run the sidecar in a container instead of embedding. Linux and macOS are supported; the CLI adapter's process-group handling is POSIX-only, so on Windows use the HTTP adapter or the container.
-
-### Container image
-
-```sh
-docker run --rm -p 3100:3100 -p 9100:9100 \
-  -v "$PWD/gateway.yaml:/config/gateway.yaml:ro" -v mcpgw-logs:/logs \
-  -e MCP_GATEWAY_TOKENS="agent:$(openssl rand -hex 32)" \
-  ghcr.io/htunn/mcp-gateway:latest
-```
-
-The image runs as a non-root user (UID 10001), works with a read-only root filesystem (only `/logs` is written), and is published for `linux/amd64` and `linux/arm64` with provenance and an SBOM. Set `server.host: 0.0.0.0` and `server.healthHost: 0.0.0.0` in the manifest for container networking and keep TLS and network policy in front of it. A Kubernetes example is in [examples/k8s](examples/k8s/gateway.yaml). Pin a version tag or digest in production.
-
-## Embedded in 10 lines
-
-```js
-const express = require("express");
-const { z } = require("zod");
-const { createMcpGateway, bearerAuthenticator } = require("@htunn/mcp-gateway");
-
-const app = express();
-const gateway = createMcpGateway({ name: "erp", version: "1.0.0" }, { audit: { jsonlPath: "./logs/audit.jsonl" } });
-gateway.registerTool({
-  name: "get_invoice", description: "Fetch an invoice", risk: "read",
-  inputSchema: z.object({ id: z.string().regex(/^INV-\d{6}$/) }),
-  execute: ({ id }) => legacyInvoiceService.find(id),
-});
-const authenticate = bearerAuthenticator([{ label: "agent", token: process.env.MCP_TOKEN }]); // >= 32 bytes
-app.use("/mcp", gateway.handler({ authenticate, allowedOrigins: [] }));
-```
-
-`zod` is a peer dependency (`npm i @htunn/mcp-gateway zod`). The handler is a plain `(req, res) => Promise<void>`, so it also works with Fastify (`@htunn/mcp-gateway/fastify`) and bare `node:http`. A full example lives in [examples/express-cjs](examples/express-cjs/server.cjs).
-
-## Sidecar from YAML
-
-```yaml
-version: "1.0"
-server:
-  name: erp-legacy-gateway
-  version: 0.1.0
-  transport: http            # stdio | http
-  auth: { type: bearer, tokensEnv: MCP_GATEWAY_TOKENS }   # "agent:<32+ chars>[:role1|role2]"
-policies:
-  readOnlyMode: true
-  redaction: { jsonFields: [ssn, nric] }
-  audit: { jsonlPath: ./logs/mcp-audit.jsonl }
-tools:
-  - name: get_customer_invoice
-    description: Fetch invoice details from the legacy billing SOAP service
-    risk: read
-    inputSchema:
-      invoiceId: { type: string, pattern: "^INV-[0-9]{6}$", maxLength: 10, required: true }
-    outputFields: [InvoiceId, Amount, Status]
-    adapter:
-      type: http
-      method: POST
-      url: http://legacy-erp.internal:8080/ws/BillingService
-      allowedHosts: [legacy-erp.internal:8080]
-      headers: { Content-Type: "text/xml; charset=utf-8", SOAPAction: GetInvoice, Authorization: "Bearer ${ERP_TOKEN}" }
-      bodyEncoding: xml
-      bodyTemplate: |
-        <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>
-          <GetInvoice><InvoiceId>{{invoiceId}}</InvoiceId></GetInvoice>
-        </soap:Body></soap:Envelope>
-```
-
-```sh
-MCP_GATEWAY_TOKENS="agent:$(openssl rand -hex 32)" ERP_TOKEN=... npx @htunn/mcp-gateway --config gateway.yaml
-```
-
-Editor validation: add `# yaml-language-server: $schema=node_modules/@htunn/mcp-gateway/schemas/gateway.schema.json` to the top of the file. More examples: [SOAP](examples/sidecar-soap/gateway.yaml), [CLI over stdio](examples/sidecar-cli/gateway.yaml), [Kubernetes](examples/k8s/gateway.yaml).
-
-### CLI
-
-```
-mcp-gateway --config <file> [--allow-write] [--insecure-no-auth] [--insecure-skip-tls-verify] [--validate] [--log-level <level>]
-mcp-gateway audit-verify <audit.jsonl...> [--report-orphans]
-```
-
-Exit codes: `0` ok, `1` runtime failure, `2` configuration error (the message names the offending path and never echoes secret values). On `SIGTERM` the gateway stops accepting requests, waits up to `server.drainMs` (default 10 s) for in-flight calls, flushes the audit log and exits `0`.
-
-Health endpoints (separate port, default `127.0.0.1:9100`): `/healthz`, `/readyz`, `/metrics` (Prometheus).
-
-## How a tool call flows
+### One tool call
 
 ```mermaid
 sequenceDiagram
@@ -206,42 +234,46 @@ sequenceDiagram
 
 Rejections before the adapter (unknown tool, forbidden, invalid arguments, read-only violation) skip straight to the result record and return a code with no backend detail.
 
-## What it enforces
+## Documentation
 
-| Control | Behaviour |
-|---------|-----------|
-| Authentication | HTTP refuses to start without bearer, JWT (HS256 / RS256 / ES256 with `iss`, `aud`, `exp` checks) or a host callback. `--insecure-no-auth` works on loopback only. |
-| Origin and exposure | Binds `127.0.0.1` by default; a present `Origin` header must be allow-listed (403 otherwise); 1 MiB body cap; 60 requests/min per actor; 16 concurrent calls. |
-| Read-only by default | `readOnlyMode: true` rejects every `write`/`destructive` tool with `POLICY_READ_ONLY_VIOLATION`. |
-| Approval | `destructive` always needs an approval hook; `write` needs one unless the tool sets `approval: none`. No hook, a denial, an error or a timeout all mean **denied**. Webhook approver with HMAC signing is built in. |
-| Input validation | Strict Zod schemas: unknown keys rejected, strings length-capped (default 1024). |
-| Outbound safety | Values only fill declared slots, escaped for their context (XML, JSON, form, URL); fixed host + `allowedHosts`; no redirects; loopback/link-local/metadata addresses blocked at connect time; response size caps. CLI tools run with `shell: false`, an argv array, a scrubbed environment and process-group kill on timeout. |
-| Output safety | Backend response is parsed (JSON or XML), optionally projected to `outputFields`, redacted (keys at any depth, NRIC, SSN, Luhn-valid card numbers, bearer tokens, your regexes), stripped of control characters, then truncated. |
-| Errors | Clients only ever see a code plus a fixed message. Stack traces, IPs and SQL text stay in the (redacted) audit record. |
-| Audit | Append-only JSONL, mode `0600`, SHA-256 hash chain, rotation. Mutating calls write an *intent* record first and are refused with `AUDIT_UNAVAILABLE` if it cannot be persisted. |
+| Guide | Contents |
+|-------|----------|
+| [API reference](docs/api.md) | SDK: `createMcpGateway`, tool definitions, policy and HTTP options, authenticators, approval hooks, error codes, Express and Fastify |
+| [Configuration reference](docs/configuration.md) | Every `gateway.yaml` field and default, template slots, CLI flags and exit codes |
+| [Security guide](docs/security.md) | Threat model, controls and their limits, hardening checklist |
+| [Audit log](docs/audit-log.md) | Record format, hash chain, rotation, verification |
+| [Deployment and operations](docs/deployment.md) | Container, Kubernetes, health and metrics, alerting, upgrades, troubleshooting |
+| [Changelog](CHANGELOG.md) · [Releasing](RELEASING.md) | Release history and the release process |
 
-Error codes: `TOOL_NOT_FOUND`, `FORBIDDEN`, `INVALID_ARGUMENTS`, `POLICY_READ_ONLY_VIOLATION`, `APPROVAL_DENIED`, `AUDIT_UNAVAILABLE`, `RATE_LIMITED`, `ADAPTER_TIMEOUT`, `ADAPTER_ERROR`, `INTERNAL_ERROR`. They are returned as MCP tool results with `isError: true` and `structuredContent: { code, traceId }`.
+## Security
 
-### Honest limits
+* HTTP **refuses to start** without authentication (bearer, JWT or your own callback); `--insecure-no-auth` works on loopback only.
+* Writes are **off** until you turn them on, and then need an approver and a durable audit file.
+* Clients only ever see an error code and a fixed message; stack traces, IPs and SQL text stay in the audit record.
 
-* The audit log is **tamper-evident, not tamper-proof**: `audit-verify` detects edits, deletions in the middle and reordering, but not removal of the newest records. Ship the file to WORM storage or a log service for real immutability.
-* Redaction is pattern and key based; it cannot find PII it does not know about. Prefer `outputFields` allow-lists for sensitive tools.
-* The gateway limits the size and strips hidden characters from backend data, but it cannot prevent prompt injection that is part of legitimate data.
-* The manifest is code-equivalent (it chooses commands and URLs). Keep it under change control with file mode `0640` or stricter.
-* HTTP is plain; terminate TLS in a reverse proxy or ingress. The security controls are designed with IM8, NIST SP 800-53 and OWASP LLM Top 10 in mind; that is an alignment aid, not a certification.
-* Transport: stateless Streamable HTTP and stdio only; no sessions, no standalone SSE stream, no legacy HTTP+SSE.
+Read the [security guide](docs/security.md) before exposing the gateway beyond localhost. Limits to know: the audit log is tamper-*evident*, not tamper-proof; redaction cannot find PII it does not know about; the gateway cannot stop prompt injection that is part of legitimate data; and it speaks plain HTTP, so terminate TLS in front of it. Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 
-## Development
+## Compatibility
+
+| | Supported |
+|-|-----------|
+| Node.js | 22 and 24 (22+ required; Node 20 is end-of-life) |
+| Operating systems | Linux, macOS. The CLI adapter's process-group handling is POSIX-only; on Windows use the HTTP adapter or the container. |
+| Module formats | ESM and CommonJS, with TypeScript types |
+| Frameworks | Express 4/5, Fastify 5, `node:http` |
+| MCP transports | Stateless Streamable HTTP and stdio. No sessions, no standalone SSE stream, no legacy HTTP+SSE. |
+| Peer dependencies | `zod` 4 (required), `@opentelemetry/api` (optional) |
+
+## Contributing
+
+Issues and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md); for anything beyond a small fix please open an issue first.
 
 ```sh
 npm ci
 npm run lint && npm run typecheck && npm test
 npm run check:package    # publint + are-the-types-wrong on the packed tarball
-npm run build
 ```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASING.md](RELEASING.md) and [SECURITY.md](SECURITY.md).
 
 ## License
 
-Apache-2.0
+[Apache-2.0](LICENSE) © Htunn Thu Thu

@@ -154,7 +154,7 @@ export interface GatewayInfo {
 
 export interface McpGateway {
   /** Register before the first request. */
-  registerTool(def: LegacyToolDefinition): void;
+  registerTool<TInput extends z.ZodTypeAny>(def: LegacyToolDefinition<TInput>): void;
   handler(opts?: HttpOptions): NodeHandler;
   connectStdio(actor?: Partial<Actor>, io?: { stdin?: Readable; stdout?: Writable }): Promise<void>;
   /** Stops accepting requests, waits up to drainMs (default 10000) for in-flight calls, flushes audit. */
