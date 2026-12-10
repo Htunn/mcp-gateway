@@ -14,13 +14,17 @@ concurrency:
 
 jobs:
   test:
-    name: Test (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
+    name: Test (Node ${{ matrix.node }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         node: [22, 24]
+        include:
+          - os: macos-latest
+            node: 22
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,15 +38,30 @@ jobs:
       - run: npm run typecheck
       - run: npm run test:coverage
       - run: npm run audit:prod
+      - name: Package exports (publint + are-the-types-wrong)
+        run: npm run check:package
       - name: Pack and smoke-test the tarball (ADR-002)
         run: |
-          npm pack --silent --ignore-scripts=false
-          mkdir -p "$RUNNER_TEMP/consumer" && cd "$RUNNER_TEMP/consumer"
-          npm init -y >/dev/null
-          npm install --silent "$GITHUB_WORKSPACE"/htunn-mcp-gateway-*.tgz zod
-          node -e 'const m=require("@htunn/mcp-gateway"); if(typeof m.createMcpGateway!=="function") process.exit(1)'
-          node --input-type=module -e 'import {createMcpGateway} from "@htunn/mcp-gateway"; if(typeof createMcpGateway!=="function") process.exit(1)'
-          npx mcp-gateway --version
+          npm pack --silent
+          scripts/smoke-tarball.sh ./htunn-mcp-gateway-*.tgz
+
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build --tag mcp-gateway:ci .
+      - name: Smoke test (non-root, read-only root filesystem, health, SIGTERM drain)
+        run: scripts/smoke-image.sh mcp-gateway:ci
+      - name: Image size must stay under 200 MB (NFR-13)
+        run: |
+          size=$(docker image inspect mcp-gateway:ci --format '{{.Size}}')
+          echo "image size: $((size / 1024 / 1024)) MB"
+          test "$size" -lt $((200 * 1024 * 1024))
 
   codeql:
     name: CodeQL
@@ -73,3 +92,25 @@ jobs:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
+
+  workflows:
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:1.7.7 -color
+      - name: No stored npm tokens and no pull_request_target (SR-18, NFR-12)
+        run: |
+          if grep -rEn --exclude=ci.yml 'NPM_TOKEN|NODE_AUTH_TOKEN|pull_request_target' .github/workflows; then
+            echo "::error::forbidden token or trigger in workflows"
+            exit 1
+          fi
+      - name: Third-party actions must be pinned by commit SHA (NFR-12)
+        run: |
+          if grep -rEn 'uses: [^ ]+@' .github/workflows | grep -Ev '@[0-9a-f]{40}( |$)|uses: \./'; then
+            echo "::error::unpinned action reference"
+            exit 1
+          fi

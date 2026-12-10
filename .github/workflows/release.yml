@@ -1,50 +1,246 @@
 name: Release
 
+# Real releases are produced only by pushing a version tag (vX.Y.Z or vX.Y.Z-rc.N).
+# A manual run rehearses every build and check but publishes nothing.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  publish:
+  verify:
+    name: Verify release inputs
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: npm-release # must match the "Environment name" in the npm Trusted Publisher settings
-    permissions:
-      contents: write # create the GitHub release
-      id-token: write # npm Trusted Publishing (OIDC) and provenance
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      dist-tag: ${{ steps.check.outputs.dist-tag }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+      publish: ${{ steps.mode.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # needed for the "tag is on main" ancestry check
+          fetch-depth: 0 # the tag must be proven to be an ancestor of origin/main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$EVENT" = "push" ] && [ "$REF_TYPE" = "tag" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Dry run: nothing will be published."
+          fi
+      - id: check
+        env:
+          PUBLISH: ${{ steps.mode.outputs.publish }}
+        run: |
+          if [ "$PUBLISH" = "true" ]; then
+            node scripts/check-release.mjs "$GITHUB_REF_NAME"
+          else
+            node scripts/check-release.mjs --dry-run
+          fi
+
+  quality:
+    name: Quality gates
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
-          registry-url: https://registry.npmjs.org
-      - name: Tag must match package.json version and be on main
-        run: |
-          test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
-          git fetch --no-tags origin main
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test:coverage
       - run: npm run audit:prod
-      - name: Build tarball and SBOM (CycloneDX)
+      - run: npm run check:package
+
+  image-test:
+    name: Container image smoke test
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --tag mcp-gateway:release .
+      - run: scripts/smoke-image.sh mcp-gateway:release
+
+  build:
+    name: Build tarball, SBOM and notes
+    needs: [verify, quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Pack (prepack builds dist/)
         run: |
-          npm pack --silent
-          npx --yes @cyclonedx/cyclonedx-npm@4 --omit dev --output-format JSON --output-file sbom.cdx.json
-      - name: Publish with provenance (npm Trusted Publishing, OIDC; no token)
+          mkdir -p out
+          npm pack --silent --pack-destination out
+          test -f "out/htunn-mcp-gateway-${VERSION}.tgz"
+      - name: Smoke-test the exact tarball
+        run: scripts/smoke-tarball.sh "out/htunn-mcp-gateway-${VERSION}.tgz"
+      - name: CycloneDX SBOM (runtime dependencies) and release notes
         run: |
-          npm install -g npm@^11.5.1   # trusted publishing needs npm >= 11.5.1
+          npm run sbom --silent
+          mv sbom.cdx.json "out/htunn-mcp-gateway-${VERSION}.sbom.cdx.json"
+          node scripts/release-notes.mjs "$VERSION" > out/release-notes.md
+      - name: Checksums
+        working-directory: out
+        run: sha256sum ./*.tgz ./*.cdx.json > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-dry-run:
+    name: npm publish --dry-run
+    if: needs.verify.outputs.publish != 'true'
+    needs: [verify, build, image-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      DIST_TAG: ${{ needs.verify.outputs.dist-tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - working-directory: out
+        run: |
+          sha256sum -c SHA256SUMS
+          npm publish "./htunn-mcp-gateway-${VERSION}.tgz" --dry-run --access public --tag "$DIST_TAG"
+
+  # Only this job can mint the npm OIDC token, and it runs no repository code: it publishes the
+  # exact tarball that passed the gates (SR-19, SR-20).
+  publish-npm:
+    name: Publish to npm (Trusted Publishing)
+    if: needs.verify.outputs.publish == 'true'
+    needs: [verify, build, image-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-release # must match the "Environment name" in the npm Trusted Publisher settings
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      DIST_TAG: ${{ needs.verify.outputs.dist-tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Verify checksums
+        working-directory: out
+        run: sha256sum -c SHA256SUMS
+      - name: Upgrade npm (Trusted Publishing needs >= 11.5.1)
+        run: |
+          npm install -g npm@11
           npm --version
-          npm publish ./htunn-mcp-gateway-*.tgz --provenance --access public
-      - name: GitHub release
-        run: gh release create "$GITHUB_REF_NAME" ./htunn-mcp-gateway-*.tgz sbom.cdx.json --generate-notes --verify-tag
+      - name: Publish with provenance
+        working-directory: out
+        run: npm publish "./htunn-mcp-gateway-${VERSION}.tgz" --provenance --access public --tag "$DIST_TAG"
+
+  publish-image:
+    name: Publish container image (GHCR)
+    if: needs.verify.outputs.publish == 'true'
+    needs: [verify, publish-npm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Builder with attestation support
+        run: docker buildx create --name release --driver docker-container --use
+      - name: Log in to GHCR
         env:
-          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
+      - name: Build and push (amd64 + arm64, SLSA provenance and SBOM attached)
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mcp-gateway"
+          tags=(--tag "$image:$VERSION")
+          if [ "$PRERELEASE" != "true" ]; then
+            minor="${VERSION%.*}"
+            tags+=(--tag "$image:$minor" --tag "$image:latest")
+          fi
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            --provenance=mode=max --sbom=true \
+            --build-arg "VERSION=$VERSION" --build-arg "REVISION=$GITHUB_SHA" \
+            "${tags[@]}" --push .
+
+  github-release:
+    name: GitHub release
+    if: needs.verify.outputs.publish == 'true'
+    needs: [verify, publish-npm, publish-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - name: Create release
+        working-directory: out
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file release-notes.md "${flags[@]}" \
+            "./htunn-mcp-gateway-${VERSION}.tgz" "./htunn-mcp-gateway-${VERSION}.sbom.cdx.json" SHA256SUMS

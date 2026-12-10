@@ -8,11 +8,28 @@ updates:
     groups:
       dev-dependencies:
         dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # Typings track the supported Node.js floor (22); a major bump removes APIs we still compile against.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # tsup 9 requires Node >= 22.18, above the supported floor.
+      - dependency-name: tsup
+        update-types: ["version-update:semver-major"]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Odd-numbered Node.js majors are never LTS; stay on even (LTS) lines.
+      - dependency-name: node
+        versions: ["23.x", "25.x", "27.x"]
