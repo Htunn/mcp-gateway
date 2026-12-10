@@ -133,7 +133,8 @@ export async function startMockLegacy(options = {}) {
 
       // ---- Misbehaving endpoints -------------------------------------------------------------
       if (req.method === "GET" && path === "/api/slow") {
-        const ms = Math.min(Number(url.searchParams.get("ms")) || 1000, 30_000);
+        const requested = Number.parseInt(url.searchParams.get("ms") ?? "", 10);
+        const ms = Number.isFinite(requested) ? Math.max(0, Math.min(requested, 30_000)) : 1000;
         const timer = setTimeout(() => send(200, { waited: ms }), ms);
         res.on("close", () => clearTimeout(timer));
         return;
