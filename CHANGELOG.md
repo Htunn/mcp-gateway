@@ -4,10 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-10
+
+Documentation and developer-tooling release. There are no changes to the library or CLI code since 0.1.0.
+
 ### Added
 - Mock legacy estate (`examples/mock-legacy`: SOAP, REST, slow, redirect, oversized and faulting endpoints, a signed approval webhook, and a CLI report program), a ready local-dev manifest, and `npm run dev`, `npm run dev:mock` and `npm run dev:demo` for one-command local end-to-end development. Not part of the published package.
 - End-to-end suite that runs the real gateway against the mock estate (`test/mock-legacy.test.ts`).
-- Local development guide (`docs/local-development.md`).
+- Local development guide (`docs/local-development.md`), and a "Try it without a legacy system" section in the README.
+
+### Changed
+- `RELEASING.md` documents the npm `E404` symptom of a missing or mismatched Trusted Publisher and how to re-run a failed release.
 
 ## [0.1.0] - 2026-12-10
 
