@@ -85,7 +85,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "bench": "vitest run test/overhead.test.ts",
+    "bench": "PERF=1 vitest run test/overhead.test.ts test/perf.test.ts",
     "audit:prod": "npm audit --omit=dev --audit-level=high",
     "prepack": "npm run build",
     "check:package": "publint --strict && attw --pack .",
