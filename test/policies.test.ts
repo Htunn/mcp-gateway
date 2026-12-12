@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Redactor, REDACTED } from "../src/policies/pii-redactor.js";
 import { TRUNCATION_NOTICE, sanitizeOutput } from "../src/policies/output-limiter.js";
-import { parseXml, XmlParseError } from "../src/policies/xml-lite.js";
+import { parseXml, redactXmlElements, XmlParseError } from "../src/policies/xml-lite.js";
 import { ConfigError } from "../src/core/errors.js";
 
 const opts = (over: Partial<Parameters<typeof sanitizeOutput>[1]> = {}) => ({
@@ -98,6 +98,37 @@ describe("sanitizeOutput", () => {
     expect(sanitizeOutput({ n: 1 }, opts()).structured).toEqual({ n: 1 });
     expect(sanitizeOutput(undefined, opts()).text).toBe("null");
     expect(sanitizeOutput([1, 2], opts()).structured).toBeUndefined();
+  });
+});
+
+describe("redactXmlElements", () => {
+  const keys = new Set(["ssn", "password"]);
+  const legacy = (text: string) =>
+    text.replace(/<((?:[\w.-]+:)?([\w.-]+))((?:\s[^>]*)?)>([^<]*)<\/\1\s*>/g, (full, qname: string, local: string, attrs: string) =>
+      keys.has(local.toLowerCase()) ? `<${qname}${attrs}>X</${qname}>` : full,
+    );
+
+  it("masks matching elements with the same result as the previous regex implementation", () => {
+    const samples = [
+      "<a><ssn>123</ssn></a>",
+      '<n:SSN id="1" x="<">123</n:SSN ><password>p</password>',
+      "<ssn>1</ssn><ssn>2</ssn> <<ssn>3</ssn> <ssn>4</Ssn> <ssn>5</ssn",
+      "<ssn\t>1</ssn>",
+      "<ssn/><x:ssn>2</y:ssn><p:password>pw</p:password>",
+      "<a-b>x</a-b><ssn a=b>q</ssn>trailing",
+      "no xml at all",
+      "<<<>>>",
+    ];
+    for (const sample of samples) expect(redactXmlElements(sample, keys, "X")).toBe(legacy(sample));
+  });
+
+  it("runs in linear time on hostile input that made the regex backtrack quadratically", () => {
+    for (const unit of ["<- ", "<a ", '<a x="']) {
+      const hostile = unit.repeat(60_000);
+      const started = Date.now();
+      expect(redactXmlElements(hostile, keys, "X")).toBe(hostile);
+      expect(Date.now() - started).toBeLessThan(500);
+    }
   });
 });
 

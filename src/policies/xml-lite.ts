@@ -103,11 +103,62 @@ export function parseXml(xml: string): unknown {
   return { [localName(root.name)]: value };
 }
 
-/** Best-effort masking of named elements in XML that could not be parsed. */
+const NAME_CHAR = /[\w.-]/;
+
+function nameEnd(text: string, from: number): number {
+  let i = from;
+  while (i < text.length && NAME_CHAR.test(text[i]!)) i++;
+  return i;
+}
+
+/**
+ * Best-effort masking of named elements (`<q:name attrs>text</q:name>`) in XML that could not be parsed.
+ * Single linear pass: a regex here backtracks quadratically on hostile input such as `<- <- <- ...`.
+ */
 export function redactXmlElements(text: string, keys: ReadonlySet<string>, replacement: string): string {
-  return text.replace(/<((?:[\w.-]+:)?([\w.-]+))((?:\s[^>]*)?)>([^<]*)<\/\1\s*>/g, (full, qname: string, local: string, attrs: string) =>
-    keys.has(normalizeKey(local)) ? `<${qname}${attrs}>${replacement}</${qname}>` : full,
-  );
+  let out = "";
+  let pos = 0; // start of text not yet copied
+  let i = text.indexOf("<");
+  let gt = -2; // cached index of the next ">" at or after the current "<" (-1: none)
+  let lt = -1; // cached index of the next "<" after gt
+  while (i !== -1) {
+    const next = tryElement(i);
+    if (next) {
+      out += text.slice(pos, i) + next.replaced;
+      pos = next.end;
+      i = text.indexOf("<", pos);
+    } else {
+      i = text.indexOf("<", i + 1);
+    }
+  }
+  return pos === 0 ? text : out + text.slice(pos);
+
+  function tryElement(start: number): { replaced: string; end: number } | undefined {
+    let q = nameEnd(text, start + 1);
+    if (q === start + 1) return undefined;
+    let localStart = start + 1;
+    if (text[q] === ":") {
+      localStart = q + 1;
+      q = nameEnd(text, localStart);
+      if (q === localStart) return undefined;
+    }
+    const qname = text.slice(start + 1, q);
+    const local = text.slice(localStart, q);
+    if (q < text.length && text[q] !== ">" && !/\s/.test(text[q]!)) return undefined;
+    if (gt !== -1 && gt < q) {
+      gt = text.indexOf(">", q);
+      lt = gt === -1 ? -1 : text.indexOf("<", gt + 1);
+    }
+    if (gt === -1 || lt === -1) return undefined;
+    const close = `</${qname}`;
+    if (!text.startsWith(close, lt)) return undefined;
+    let e = lt + close.length;
+    while (e < text.length && /\s/.test(text[e]!)) e++;
+    if (text[e] !== ">") return undefined;
+    if (!keys.has(normalizeKey(local))) return undefined;
+    const attrs = text.slice(q, gt);
+    return { replaced: `<${qname}${attrs}>${replacement}</${qname}>`, end: e + 1 };
+  }
 }
 
 export function normalizeKey(key: string): string {

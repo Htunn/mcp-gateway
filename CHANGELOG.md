@@ -4,6 +4,9 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+- Fixed a regular-expression denial of service in the best-effort XML redaction fallback (used only when a backend response is not parseable XML). A crafted body such as `<- <- <- …` took quadratic time (about 1.3 s for 96 KB), blocking the event loop. The fallback is now a single linear pass with identical output. Affects 0.1.0 and 0.1.1; upgrade when 0.1.2 is released.
+
 ## [0.1.1] - 2026-12-10
 
 Documentation and developer-tooling release. There are no changes to the library or CLI code since 0.1.0.
