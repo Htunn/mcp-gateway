@@ -1,6 +1,7 @@
 # @htunn/mcp-gateway
 
 [![npm version](https://img.shields.io/npm/v/@htunn/mcp-gateway?logo=npm)](https://www.npmjs.com/package/@htunn/mcp-gateway)
+[![npm downloads](https://img.shields.io/npm/dm/@htunn/mcp-gateway?logo=npm)](https://www.npmjs.com/package/@htunn/mcp-gateway)
 [![CI](https://github.com/Htunn/mcp-gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/Htunn/mcp-gateway/actions/workflows/ci.yml)
 [![node](https://img.shields.io/node/v/@htunn/mcp-gateway)](https://nodejs.org)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
