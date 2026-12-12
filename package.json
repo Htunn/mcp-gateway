@@ -1,6 +1,6 @@
 {
   "name": "@htunn/mcp-gateway",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Governed Model Context Protocol (MCP) gateway for legacy systems: policy pipeline, PII redaction, human approval gates and tamper-evident audit.",
   "keywords": [
     "mcp",
