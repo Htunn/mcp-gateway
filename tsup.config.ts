@@ -4,7 +4,8 @@ export default defineConfig([
   {
     entry: { index: "src/index.ts", express: "src/transports/express.ts", fastify: "src/transports/fastify.ts" },
     format: ["esm", "cjs"],
-    dts: true,
+    // tsup supplies the deprecated baseUrl option during declaration generation.
+    dts: { compilerOptions: { ignoreDeprecations: "6.0" } },
     clean: false,
     target: "node22",
     sourcemap: true,
